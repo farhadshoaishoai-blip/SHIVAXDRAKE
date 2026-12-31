@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SHIVA x DRAKE Controller</title>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --neon-pink: #ff007f;
+            --neon-blue: #00f0ff;
+            --bg-dark: #07090e;
+            --card-bg: #111522;
+        }
+        body {
+            background-color: var(--bg-dark);
+            color: #fff;
+            font-family: 'Space Grotesk', sans-serif;
+            margin: 0;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 2px solid var(--neon-pink);
+            padding-bottom: 8px;
+        }
+        .gradient-text {
+            background: linear-gradient(90deg, var(--neon-pink), var(--neon-blue));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            font-weight: 700;
+        }
+        .card {
+            background: var(--card-bg);
+            border: 1px solid rgba(255, 0, 127, 0.3);
+            border-radius: 8px;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .input-group {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        label {
+            font-size: 0.8rem;
+            color: #8a99ad;
+        }
+        input, textarea {
+            background: #0d111a;
+            border: 1px solid #1f293d;
+            border-radius: 4px;
+            color: #fff;
+            padding: 8px;
+            font-family: 'JetBrains Mono', monospace;
+        }
+        .row {
+            display: flex;
+            gap: 8px;
+        }
+        button {
+            background: linear-gradient(90deg, var(--neon-pink), var(--neon-blue));
+            border: none;
+            color: #000;
+            font-weight: 700;
+            padding: 10px;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        .btn-stop {
+            background: #ff3344;
+            color: #fff;
+        }
+        .btn-del {
+            background: #2a111a;
+            color: #ff3344;
+            border: 1px solid #ff3344;
+        }
+        .logs {
+            background: #000;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.75rem;
+            padding: 10px;
+            max-height: 150px;
+            overflow-y: auto;
+            border-radius: 4px;
+            border: 1px solid #1f293d;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h2 class="gradient-text">SHIVA x DRAKE</h2>
+        <button id="addAccBtn">+ ADD ACCOUNT</button>
+    </div>
+
+    <div id="accounts-container" style="display: flex; flex-direction: column; gap: 16px;"></div>
+
+    <script>
+        const container = document.getElementById('accounts-container');
+        document.getElementById('addAccBtn').addEventListener('click', () => renderAccountCard());
+
+        async function fetchAccounts() {
+            try {
+                const res = await fetch('/api/accounts');
+                const data = await res.json();
+                container.innerHTML = '';
+                data.forEach(acc => renderAccountCard(acc));
+            } catch (e) {
+                console.error("Fetch error:", e);
+            }
+        }
+
+        function renderAccountCard(acc = {}) {
+            const card = document.createElement('div');
+            card.className = 'card';
+            card.id = `card_${acc.id || 'new'}`;
+            card.innerHTML = `
+                <div class="row" style="justify-content: space-between;">
+                    <span style="font-weight: bold; color: var(--neon-blue);">ID: ${acc.id || 'NEW'}</span>
+                    <span style="color: #64748b;">${acc.uptime || '00h 00m'} | Sent: ${acc.sent || 0}</span>
+                </div>
+                <div class="input-group">
+                    <label>Session ID (cookie):</label>
+                    <input type="text" id="sess_${acc.id || 'new'}" value="${acc.session_id || ''}" placeholder="Paste sessionid here">
+                </div>
+                <div class="input-group">
+                    <label>GCs / Thread URLs (max 5, 1 per line):</label>
+                    <textarea rows="3" id="gcs_${acc.id || 'new'}">${(acc.gcs || []).join('\n')}</textarea>
+                </div>
+                <div class="input-group">
+                    <label>Messages (1 per line, use (e) for emoji):</label>
+                    <textarea rows="2" id="msgs_${acc.id || 'new'}">${(acc.messages || []).join('\n')}</textarea>
+                </div>
+                <div class="input-group">
+                    <label>NC Titles (optional):</label>
+                    <input type="text" id="nc_${acc.id || 'new'}" value="${(acc.nc_titles || []).join(', ')}" placeholder="Title 1, Title 2">
+                </div>
+                <div class="row">
+                    <button onclick="saveAcc('${acc.id || ''}')" style="flex: 2;">SAVE</button>
+                    ${acc.id ? (acc.running ? `<button class="btn-stop" onclick="stopAcc('${acc.id}')" style="flex: 1;">STOP</button>` : `<button onclick="startAcc('${acc.id}')" style="flex: 1;">START</button>`) : ''}
+                    ${acc.id ? `<button class="btn-del" onclick="delAcc('${acc.id}')">REMOVE</button>` : ''}
+                </div>
+                ${acc.id ? `<div class="logs">${(acc.logs || []).map(l => `[${l.ts}] ${l.text}`).join('<br>') || 'No logs yet'}</div>` : ''}
+            `;
+            container.appendChild(card);
+        }
+
+        async function saveAcc(id) {
+            const prefix = id || 'new';
+            const sessionId = document.getElementById(`sess_${prefix}`).value.trim();
+            const gcs = document.getElementById(`gcs_${prefix}`).value.split('\n').map(s => s.trim()).filter(Boolean);
+            const msgs = document.getElementById(`msgs_${prefix}`).value.split('\n').map(s => s.trim()).filter(Boolean);
+            const ncTitles = document.getElementById(`nc_${prefix}`).value.split(',').map(s => s.trim()).filter(Boolean);
+
+            const payload = { session_id: sessionId, gcs, msgs, nc_titles: ncTitles };
+            if (id) payload.id = id;
+
+            await fetch('/api/accounts', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            fetchAccounts();
+        }
+
+        async function startAcc(id) {
+            await fetch(`/api/accounts/${id}/start`, { method: 'POST' });
+            fetchAccounts();
+        }
+
+        async function stopAcc(id) {
+            await fetch(`/api/accounts/${id}/stop`, { method: 'POST' });
+            fetchAccounts();
+        }
+
+        async function delAcc(id) {
+            await fetch(`/api/accounts/${id}`, { method: 'DELETE' });
+            fetchAccounts();
+        }
+
+        fetchAccounts();
+    </script>
+</body>
+</html>
